@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
-import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd'
+import { useEffect, useMemo, useState, useCallback } from 'react'
+import { DragDropContext } from '@hello-pangea/dnd'
 import { v4 as uuidv4 } from 'uuid'
 import dayjs from 'dayjs'
+import Column from './components/Column'
+import EditTaskModal from './components/EditTaskModal'
 import './index.css'
 
 const DEFAULT_COLUMNS = [
@@ -39,12 +41,14 @@ function App() {
   const [newTaskTitle, setNewTaskTitle] = useState('')
   const [newTaskDescription, setNewTaskDescription] = useState('')
   const [newTaskPriority, setNewTaskPriority] = useState('medium')
+  const [query, setQuery] = useState('')
+  const [editingTask, setEditingTask] = useState(null)
 
   useEffect(() => {
     saveState({ tasksByColumn })
   }, [tasksByColumn])
 
-  function addTask() {
+  const addTask = useCallback(() => {
     const title = newTaskTitle.trim()
     if (!title) return
     const task = {
@@ -58,16 +62,16 @@ function App() {
     setNewTaskTitle('')
     setNewTaskDescription('')
     setNewTaskPriority('medium')
-  }
+  }, [newTaskDescription, newTaskPriority, newTaskTitle])
 
-  function deleteTask(columnId, taskId) {
+  const deleteTask = useCallback((columnId, taskId) => {
     setTasksByColumn((prev) => ({
       ...prev,
       [columnId]: prev[columnId].filter((t) => t.id !== taskId),
     }))
-  }
+  }, [])
 
-  function onDragEnd(result) {
+  const onDragEnd = useCallback((result) => {
     const { source, destination } = result
     if (!destination) return
 
@@ -87,17 +91,48 @@ function App() {
         [toCol]: toTasks,
       }
     })
-  }
+  }, [])
+
+  const filteredTasksByColumn = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return tasksByColumn
+    const out = {}
+    for (const col of columns) {
+      out[col.id] = (tasksByColumn[col.id] || []).filter(
+        (t) => t.title.toLowerCase().includes(q) || (t.description || '').toLowerCase().includes(q),
+      )
+    }
+    return out
+  }, [columns, query, tasksByColumn])
+
+  const handleSaveEdit = useCallback((updated) => {
+    setTasksByColumn((prev) => {
+      const next = { ...prev }
+      for (const colId of Object.keys(next)) {
+        next[colId] = next[colId].map((t) => (t.id === updated.id ? updated : t))
+      }
+      return next
+    })
+    setEditingTask(null)
+  }, [])
 
   return (
     <div className="min-h-screen flex flex-col">
       <header className="sticky top-0 z-10 border-b border-neutral-800 bg-neutral-950/80 backdrop-blur">
         <div className="mx-auto max-w-7xl px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-lg bg-brand-600 grid place-items-center text-white font-bold">TM</div>
+            <div className="h-9 w-9 rounded-lg bg-indigo-600 grid place-items-center text-white font-bold">TM</div>
             <h1 className="text-lg font-semibold text-white">Task Manager</h1>
           </div>
-          <a className="btn" href="https://react.dev" target="_blank" rel="noreferrer">About</a>
+          <div className="flex gap-2">
+            <input
+              className="input max-w-xs"
+              placeholder="Search tasks..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <a className="btn" href="https://react.dev" target="_blank" rel="noreferrer">About</a>
+          </div>
         </div>
       </header>
 
@@ -145,56 +180,13 @@ function App() {
             <DragDropContext onDragEnd={onDragEnd}>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {columns.map((column) => (
-                  <Droppable droppableId={column.id} key={column.id}>
-                    {(provided) => (
-                      <div ref={provided.innerRef} {...provided.droppableProps} className="card min-h-[300px]">
-                        <div className="flex items-center justify-between">
-                          <h3 className="font-semibold">{column.title}</h3>
-                          <span className="text-xs text-neutral-400">{tasksByColumn[column.id]?.length ?? 0}</span>
-                        </div>
-                        <div className="mt-3 space-y-3">
-                          {tasksByColumn[column.id]?.map((task, index) => (
-                            <Draggable draggableId={task.id} index={index} key={task.id}>
-                              {(provided, snapshot) => (
-                                <div
-                                  ref={provided.innerRef}
-                                  {...provided.draggableProps}
-                                  {...provided.dragHandleProps}
-                                  className={`rounded-lg border border-neutral-800 bg-neutral-900 p-3 transition-shadow ${snapshot.isDragging ? 'ring-2 ring-brand-600 shadow-card' : ''}`}
-                                >
-                                  <div className="flex items-start justify-between gap-3">
-                                    <div>
-                                      <p className="font-medium">{task.title}</p>
-                                      {task.description && (
-                                        <p className="mt-1 text-sm text-neutral-400 line-clamp-3">{task.description}</p>
-                                      )}
-                                      <div className="mt-2 flex items-center gap-2 text-xs text-neutral-400">
-                                        <span className={`inline-flex items-center rounded px-2 py-0.5 capitalize ${
-                                          task.priority === 'high' ? 'bg-red-500/20 text-red-400' :
-                                          task.priority === 'medium' ? 'bg-amber-500/20 text-amber-400' :
-                                          'bg-emerald-500/20 text-emerald-400'
-                                        }`}>{task.priority}</span>
-                                        <span>•</span>
-                                        <span>{dayjs(task.createdAt).fromNow?.() || dayjs(task.createdAt).format('MMM D')}</span>
-                                      </div>
-                                    </div>
-                                    <button
-                                      className="text-neutral-500 hover:text-red-400"
-                                      onClick={() => deleteTask(column.id, task.id)}
-                                      title="Delete"
-                                    >
-                                      ✕
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-                            </Draggable>
-                          ))}
-                          {provided.placeholder}
-                        </div>
-                      </div>
-                    )}
-                  </Droppable>
+                  <Column
+                    key={column.id}
+                    column={column}
+                    tasks={filteredTasksByColumn[column.id] || []}
+                    onDeleteTask={deleteTask}
+                    onEditTask={(task) => setEditingTask(task)}
+                  />
                 ))}
               </div>
             </DragDropContext>
@@ -205,6 +197,8 @@ function App() {
       <footer className="border-t border-neutral-800 py-4 text-center text-xs text-neutral-500">
         Built with React + Vite + Tailwind
       </footer>
+
+      <EditTaskModal open={!!editingTask} task={editingTask} onClose={() => setEditingTask(null)} onSave={handleSaveEdit} />
     </div>
   )
 }
